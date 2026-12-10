@@ -4,7 +4,7 @@
 
 # amd64 pin: base-compat is x86_64, so the node binary + musl libs must be x86_64
 # (build host may be arm64; BuildKit cross-builds via qemu).
-FROM --platform=linux/amd64 node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS build
+FROM --platform=linux/amd64 node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS build
 WORKDIR /usr/src
 
 COPY package.json package-lock.json ./
