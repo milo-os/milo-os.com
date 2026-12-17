@@ -9,6 +9,11 @@
       "matchManagers": ["npm"],
       "rangeStrategy": "bump",
       "groupName": "npm dependencies"
+    },
+    {
+      "matchPackageNames": ["postcss-selector-parser"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }
