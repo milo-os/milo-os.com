@@ -25,6 +25,12 @@ concurrency:
   group: deploy-datum-compute
   cancel-in-progress: false
 
+# bash runs with -eo pipefail, so a failed command in front of a pipe (such as
+# datumctl before tee) fails the step instead of being hidden by the pipe.
+defaults:
+  run:
+    shell: bash
+
 env:
   IMAGE_REPO: ghcr.io/milo-os/milo-os-com
   DATUM_PROJECT: datum-cloud
@@ -57,6 +63,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           tag="${RELEASE_TAG:-$INPUT_TAG}"
           if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -65,16 +72,23 @@ jobs:
           fi
           # A release that is not the latest one (an older version published
           # late, or a pre-release) must not replace a newer live release. A
-          # manual run may deploy any published release, to roll back.
+          # release that is newer than the latest but not the latest means
+          # something is off, so it fails for a person to look. A manual run
+          # may deploy any published release, to roll back.
           if [ "$EVENT" = release ]; then
             latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
             if [ "$latest" != "$tag" ]; then
-              echo "::notice::Skipping $tag: the latest release is $latest."
+              if [ "$PRERELEASE" != true ] &&
+                [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
+                echo "::error::$tag is newer than the latest release $latest but is not the latest release. Check the release before deploying it."
+                exit 1
+              fi
+              echo "::warning::Skipping $tag: the latest release is $latest."
               echo "proceed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           else
-            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false' | grep -qx true || {
+            [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false')" = true ] || {
               echo "::error::$tag is not a published release"
               exit 1
             }
@@ -82,7 +96,7 @@ jobs:
           {
             echo "proceed=true"
             echo "tag=$tag"
-            echo "image=${IMAGE_REPO}:${tag}"
+            echo "image=${IMAGE_REPO}:${tag}-compute"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
@@ -95,9 +109,12 @@ jobs:
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # A tag is pushed once and never rewritten. If it already exists, it must
-      # be this workflow's build of the same commit (a re-run), and that image
-      # is deployed as it is. Anything else under the tag fails the run.
+      # The image is tagged <release>-compute, because earlier workflows already
+      # pushed the plain release tags to this package. A tag is pushed once and
+      # never rewritten. If it already exists, it must be this workflow's build
+      # of the same commit (a re-run), and that image is deployed as it is.
+      # Anything else under the tag fails the run. TAG is the plain release tag,
+      # which is what the image's site-version label carries.
       - name: Check the tag is free
         if: steps.release.outputs.proceed == 'true'
         id: existing
