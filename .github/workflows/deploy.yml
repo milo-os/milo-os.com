@@ -104,17 +104,28 @@ jobs:
         with:
           ref: refs/tags/${{ steps.release.outputs.tag }}
 
+      # Releases from before this workflow have no /version page. The rollout is
+      # confirmed by the running instances either way, and /version is checked
+      # only when the release serves it.
       - name: Resolve the commit
         if: steps.release.outputs.proceed == 'true'
         id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if grep -q "url === '/version'" server.mjs 2>/dev/null; then
+            echo "serves_version=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "serves_version=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # The image is tagged <release>-compute, because earlier workflows already
       # pushed the plain release tags to this package. A tag is pushed once and
       # never rewritten. If it already exists, it must be this workflow's build
       # of the same commit (a re-run), and that image is deployed as it is.
       # Anything else under the tag fails the run. TAG is the plain release tag,
-      # which is what the image's site-version label carries.
+      # which is what the image's site-version label carries. The workflow sets
+      # that label itself, so an image built from an older release's source
+      # carries it too.
       - name: Check the tag is free
         if: steps.release.outputs.proceed == 'true'
         id: existing
@@ -162,9 +173,14 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.release.outputs.image }}
+          # The workflow stamps the version, not the release's Dockerfile, so
+          # every release, old ones included, gets the label the re-run check
+          # reads. Releases whose server.mjs serves /version also read
+          # SITE_VERSION.
           build-args: |
             SITE_VERSION=${{ steps.release.outputs.tag }}
           labels: |
+            com.milo-os.site-version=${{ steps.release.outputs.tag }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
             org.opencontainers.image.version=${{ steps.release.outputs.tag }}
@@ -267,7 +283,10 @@ jobs:
             --env-from-secret "$SECRET_NAME" \
             --yes | tee "$RUNNER_TEMP/deploy.log"
 
-      - name: Check the rollout
+      # The rollout is done when every instance of the workload runs the pinned
+      # digest and is Ready, and there are at least MIN_INSTANCES of them. This
+      # holds for every release, including ones from before /version existed.
+      - name: Check the instances run the new image
         if: steps.release.outputs.proceed == 'true'
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
@@ -278,32 +297,59 @@ jobs:
               exit 1
             }
           for i in $(seq 1 40); do
-            datumctl get workload "$WORKLOAD" -n default --project "$DATUM_PROJECT" -o json |
-              jq -e '.status.conditions[] | select(.type == "Available") | .status == "True"' >/dev/null && exit 0
-            echo "attempt $i: $WORKLOAD is not Available yet"
+            # A failed read is retried, not fatal.
+            summary="$(datumctl get instances -n default --project "$DATUM_PROJECT" -o json 2>/dev/null |
+              jq -c --arg wl "$WORKLOAD" --arg image "$IMAGE" '
+                [.items[]
+                  | select(.metadata.labels["compute.datumapis.com/workload-name"] == $wl)
+                  | {
+                      image: ([.spec.runtime.sandbox.containers[]?.image] | first),
+                      ready: ([.status.conditions[]? | select(.type == "Ready") | .status] | first == "True"),
+                      deleting: (.metadata.deletionTimestamp != null)
+                    }]
+                | {
+                    total: length,
+                    current: (map(select(.image == $image and .ready and (.deleting | not))) | length)
+                  }' || true)"
+            [ -n "$summary" ] || summary='{}'
+            total="$(jq -r '.total // 0' <<<"$summary")"
+            current="$(jq -r '.current // 0' <<<"$summary")"
+            echo "attempt $i: $current of $total instances run $IMAGE and are Ready"
+            if [ "$current" -ge "$MIN_INSTANCES" ] && [ "$current" = "$total" ]; then
+              exit 0
+            fi
             sleep 15
           done
-          echo "::error::workload $WORKLOAD is not Available after 10 minutes"
+          echo "::error::$WORKLOAD does not have $MIN_INSTANCES Ready instances running $IMAGE, and no others, after 10 minutes"
           exit 1
 
-      # The deploy is done only when the public site serves the new release.
-      # /version is never cached; the query string also gets past any cache.
-      - name: Check www.milo-os.com serves the release
+      # The public site must answer. When the release serves /version (every
+      # release built with this workflow's server.mjs), it must also report the
+      # new tag. /version is never cached, and the query string gets past any
+      # cache.
+      - name: Check www.milo-os.com
         if: steps.release.outputs.proceed == 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
+          SERVES_VERSION: ${{ steps.commit.outputs.serves_version }}
         run: |
           for i in $(seq 1 30); do
-            served="$(curl -fsS -m 15 "${PUBLIC_URL}/version?run=${GITHUB_RUN_ID}-${i}" 2>/dev/null | tr -d '[:space:]' || true)"
-            echo "attempt $i: ${PUBLIC_URL} serves '${served:-nothing}'"
-            if [ "$served" = "$TAG" ]; then
-              code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "${PUBLIC_URL}/" || true)"
+            code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "${PUBLIC_URL}/?run=${GITHUB_RUN_ID}-${i}" || true)"
+            if [ "$SERVES_VERSION" = true ]; then
+              served="$(curl -fsS -m 15 "${PUBLIC_URL}/version?run=${GITHUB_RUN_ID}-${i}" 2>/dev/null | tr -d '[:space:]' || true)"
+              echo "attempt $i: GET / -> ${code:-000}, /version -> '${served:-nothing}'"
+              [ "$code" = 200 ] && [ "$served" = "$TAG" ] && exit 0
+            else
+              echo "attempt $i: GET / -> ${code:-000} ($TAG has no /version page)"
               [ "$code" = 200 ] && exit 0
-              echo "attempt $i: GET / -> ${code:-000}"
             fi
             sleep 20
           done
-          echo "::error::${PUBLIC_URL} did not serve $TAG within 10 minutes"
+          if [ "$SERVES_VERSION" = true ]; then
+            echo "::error::${PUBLIC_URL} did not answer 200 and report $TAG within 10 minutes"
+          else
+            echo "::error::${PUBLIC_URL} did not answer 200 within 10 minutes"
+          fi
           exit 1
 
       - name: Summary
