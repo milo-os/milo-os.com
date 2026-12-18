@@ -11,6 +11,11 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 4321;
 const HOST = process.env.HOST || '0.0.0.0';
 
+// The release this image was built from. The Dockerfile bakes it in from the
+// SITE_VERSION build argument; the deploy workflow reads it back from
+// https://www.milo-os.com/version to confirm the new release is live.
+const SITE_VERSION = process.env.SITE_VERSION || 'dev';
+
 // Client dir: ./dist/client in dev; ../client in the bundled unikernel layout
 // (esbuild bundle lives in dist/server/). CLIENT_DIR env overrides.
 const CLIENT_DIR =
@@ -168,6 +173,17 @@ const server = createServer((req, res) => {
   }
 
   const url = req.url.split('?')[0];
+
+  res.setHeader('X-Site-Version', SITE_VERSION);
+
+  if (url === '/version') {
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(`${SITE_VERSION}\n`);
+    return;
+  }
 
   if (/^\/legal(?:\/|$)/.test(url)) {
     res.writeHead(302, { Location: 'https://www.datum.net/legal/terms' });

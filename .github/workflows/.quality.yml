@@ -54,11 +54,11 @@ jobs:
       - name: Run Lint
         run: npm run lint
 
+  # Builds the image to check the Dockerfile, and pushes nothing. Only
+  # deploy.yml pushes images, once per release, so no tag is ever rewritten.
   build-and-push:
     permissions:
       contents: read
-      packages: write
-      id-token: write
 
     runs-on: ubuntu-latest
     needs: lint
@@ -66,13 +66,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
@@ -93,7 +86,7 @@ jobs:
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          push: true
+          push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           target: production
