@@ -1,0 +1,367 @@
+name: Deploy
+
+# Builds a release of milo-os.com and rolls it out to the milo-os-com workload
+# in the datum-cloud project on Datum Compute, then waits until
+# https://www.milo-os.com serves that release.
+#
+# Starts only when a release is published, or by hand from the Actions tab with
+# an existing release tag (to redeploy or roll back). It never runs on a push.
+on:
+  release:
+    types: ['published']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy, for example v1.2.13
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One deploy at a time. A second release waits for the first to finish instead
+# of cancelling it halfway through a rollout.
+concurrency:
+  group: deploy-datum-compute
+  cancel-in-progress: false
+
+# bash runs with -eo pipefail, so a failed command in front of a pipe (such as
+# datumctl before tee) fails the step instead of being hidden by the pipe.
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE_REPO: ghcr.io/milo-os/milo-os-com
+  DATUM_PROJECT: datum-cloud
+  WORKLOAD: milo-os-com
+  SECRET_NAME: milo-os-com-secrets
+  LOCATION: us-central-1
+  HTTP_PORT: 4321
+  # Two instances, replaced one at a time (the workload's default OrderedReady
+  # policy), so one instance keeps serving while the other is replaced.
+  MIN_INSTANCES: 2
+  PUBLIC_URL: https://www.milo-os.com
+  DATUMCTL_VERSION: 0.23.0
+  COMPUTE_PLUGIN_VERSION: v0.12.10
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    environment:
+      name: datum-compute
+      url: ${{ env.PUBLIC_URL }}
+    steps:
+      - name: Pick the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          tag="${RELEASE_TAG:-$INPUT_TAG}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$tag' is not a release tag like v1.2.13"
+            exit 1
+          fi
+          # A release that is not the latest one (an older version published
+          # late, or a pre-release) must not replace a newer live release. A
+          # release that is newer than the latest but not the latest means
+          # something is off, so it fails for a person to look. A manual run
+          # may deploy any published release, to roll back.
+          if [ "$EVENT" = release ]; then
+            latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+            if [ "$latest" != "$tag" ]; then
+              if [ "$PRERELEASE" != true ] &&
+                [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
+                echo "::error::$tag is newer than the latest release $latest but is not the latest release. Check the release before deploying it."
+                exit 1
+              fi
+              echo "::warning::Skipping $tag: the latest release is $latest."
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false')" = true ] || {
+              echo "::error::$tag is not a published release"
+              exit 1
+            }
+          fi
+          {
+            echo "proceed=true"
+            echo "tag=$tag"
+            echo "image=${IMAGE_REPO}:${tag}-compute"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.release.outputs.proceed == 'true'
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+
+      # Releases from before this workflow have no /version page. The rollout is
+      # confirmed by the running instances either way, and /version is checked
+      # only when the release serves it.
+      - name: Resolve the commit
+        if: steps.release.outputs.proceed == 'true'
+        id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if grep -q "url === '/version'" server.mjs 2>/dev/null; then
+            echo "serves_version=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "serves_version=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The image is tagged <release>-compute, because earlier workflows already
+      # pushed the plain release tags to this package. A tag is pushed once and
+      # never rewritten. If it already exists, it must be this workflow's build
+      # of the same commit (a re-run), and that image is deployed as it is.
+      # Anything else under the tag fails the run. TAG is the plain release tag,
+      # which is what the image's site-version label carries. The workflow sets
+      # that label itself, so an image built from an older release's source
+      # carries it too.
+      - name: Check the tag is free
+        if: steps.release.outputs.proceed == 'true'
+        id: existing
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          if ! docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          digest="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)"
+          labels="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' |
+            jq -c 'if has("config") then .config.Labels else (.["linux/amd64"] // first(.[])).config.Labels end // {}')"
+          version="$(jq -r '."com.milo-os.site-version" // ""' <<<"$labels")"
+          revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"$labels")"
+          if [ "$version" != "$TAG" ] || [ "$revision" != "$SHA" ]; then
+            echo "::error::$IMAGE already exists ($digest, version '${version:-none}', revision '${revision:-none}') and was not built by this workflow from $SHA. Tags are never overwritten: publish a new release."
+            exit 1
+          fi
+          echo "::notice::$IMAGE already exists as this workflow's build of $SHA ($digest); deploying it unchanged."
+          {
+            echo "exists=true"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.release.outputs.proceed == 'true' && steps.existing.outputs.exists == 'false'
+
+      - uses: docker/login-action@v4.7.0
+        if: steps.release.outputs.proceed == 'true' && steps.existing.outputs.exists == 'false'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        if: steps.release.outputs.proceed == 'true' && steps.existing.outputs.exists == 'false'
+        id: build
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          target: production
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.release.outputs.image }}
+          # The workflow stamps the version, not the release's Dockerfile, so
+          # every release, old ones included, gets the label the re-run check
+          # reads. Releases whose server.mjs serves /version also read
+          # SITE_VERSION.
+          build-args: |
+            SITE_VERSION=${{ steps.release.outputs.tag }}
+          labels: |
+            com.milo-os.site-version=${{ steps.release.outputs.tag }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The workload pulls anonymously, and is pinned to the digest so that the
+      # tag can never change what runs.
+      - name: Pin the digest
+        if: steps.release.outputs.proceed == 'true'
+        id: image
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          BUILT: ${{ steps.build.outputs.digest }}
+          EXISTING: ${{ steps.existing.outputs.digest }}
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          digest="${BUILT:-$EXISTING}"
+          live="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest)" || {
+            echo "::error::$IMAGE cannot be pulled anonymously. Make the GHCR package public: https://github.com/orgs/milo-os/packages/container/milo-os-com/settings"
+            exit 1
+          }
+          if [ "$live" != "$digest" ]; then
+            echo "::error::$IMAGE points to $live, not $digest. Something else wrote the tag."
+            exit 1
+          fi
+          echo "ref=${IMAGE_REPO}@${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Install datumctl
+        if: steps.release.outputs.proceed == 'true'
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/datumctl.deb" \
+            "https://github.com/datum-cloud/datumctl/releases/download/v${DATUMCTL_VERSION}/datumctl_${DATUMCTL_VERSION}_linux_amd64.deb"
+          sudo dpkg -i "$RUNNER_TEMP/datumctl.deb"
+          # The plugin download is large and has a fixed client timeout.
+          for attempt in 1 2 3; do
+            datumctl plugin install "compute@${COMPUTE_PLUGIN_VERSION}" && break
+            [ "$attempt" = 3 ] && { echo "::error::could not install the compute plugin"; exit 1; }
+            sleep 10
+          done
+
+      - name: Log in to Datum Cloud
+        if: steps.release.outputs.proceed == 'true'
+        env:
+          DATUM_SA_CREDENTIALS: ${{ secrets.DATUM_SA_CREDENTIALS }}
+        run: |
+          [ -n "$DATUM_SA_CREDENTIALS" ] || { echo "::error::DATUM_SA_CREDENTIALS is not set on the datum-compute environment"; exit 1; }
+          umask 077
+          printf '%s' "$DATUM_SA_CREDENTIALS" > "$RUNNER_TEMP/datum-sa.json"
+          datumctl login --credentials "$RUNNER_TEMP/datum-sa.json"
+          rm -f "$RUNNER_TEMP/datum-sa.json"
+
+      # A missing key, or a value that is not plain text, makes the instance
+      # fail with ConfigurationError and blocks the rollout, so check first.
+      # Values are never printed.
+      - name: Check the Secret
+        if: steps.release.outputs.proceed == 'true'
+        run: |
+          datumctl get secret "$SECRET_NAME" -n default --project "$DATUM_PROJECT" -o json |
+            python3 -I -c '
+          import base64, json, sys
+          required = ["APP_ID", "APP_INSTALLATION_ID", "APP_PRIVATE_KEY"]
+          multiline = {"APP_PRIVATE_KEY"}
+          data = json.load(sys.stdin).get("data") or {}
+          problems = [f"{k}: missing" for k in required if k not in data]
+          for key, value in data.items():
+              try:
+                  text = base64.b64decode(value).decode("ascii")
+              except UnicodeDecodeError:
+                  problems.append(f"{key}: not ASCII text")
+                  continue
+              allowed = "\n" if key in multiline else ""
+              if not text:
+                  problems.append(f"{key}: empty")
+              elif not all(c.isprintable() or c in allowed for c in text):
+                  problems.append(f"{key}: contains control characters")
+          for p in problems:
+              print(f"::error::Secret has a bad value - {p}")
+          sys.exit(1 if problems else 0)'
+
+      # Compute replaces instances by deleting and recreating them, one at a
+      # time, waiting for each to be ready (OrderedReady, the default). With two
+      # instances, one always serves while the other is replaced.
+      - name: Deploy
+        if: steps.release.outputs.proceed == 'true'
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          # HOST=:: is required: Datum networks are IPv6 only, and an IPv4-only
+          # socket starts but never answers.
+          datumctl compute deploy "$WORKLOAD" \
+            --project "$DATUM_PROJECT" \
+            --image "$IMAGE" \
+            --location "$LOCATION" \
+            --min "$MIN_INSTANCES" \
+            --http-port "$HTTP_PORT" \
+            --instance-type datumcloud/d1-standard-2 \
+            --runtime-class general-purpose \
+            --env "HOST=::" \
+            --env-from-secret "$SECRET_NAME" \
+            --yes | tee "$RUNNER_TEMP/deploy.log"
+
+      # The rollout is done when every instance of the workload runs the pinned
+      # digest and is Ready, and there are at least MIN_INSTANCES of them. This
+      # holds for every release, including ones from before /version existed.
+      - name: Check the instances run the new image
+        if: steps.release.outputs.proceed == 'true'
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          datumctl get workload "$WORKLOAD" -n default --project "$DATUM_PROJECT" -o json |
+            jq -e --arg image "$IMAGE" '[.. | .image? | strings] | any(. == $image)' >/dev/null || {
+              echo "::error::workload $WORKLOAD is not set to $IMAGE"
+              exit 1
+            }
+          for i in $(seq 1 40); do
+            # A failed read is retried, not fatal.
+            summary="$(datumctl get instances -n default --project "$DATUM_PROJECT" -o json 2>/dev/null |
+              jq -c --arg wl "$WORKLOAD" --arg image "$IMAGE" '
+                [.items[]
+                  | select(.metadata.labels["compute.datumapis.com/workload-name"] == $wl)
+                  | {
+                      image: ([.spec.runtime.sandbox.containers[]?.image] | first),
+                      ready: ([.status.conditions[]? | select(.type == "Ready") | .status] | first == "True"),
+                      deleting: (.metadata.deletionTimestamp != null)
+                    }]
+                | {
+                    total: length,
+                    current: (map(select(.image == $image and .ready and (.deleting | not))) | length)
+                  }' || true)"
+            [ -n "$summary" ] || summary='{}'
+            total="$(jq -r '.total // 0' <<<"$summary")"
+            current="$(jq -r '.current // 0' <<<"$summary")"
+            echo "attempt $i: $current of $total instances run $IMAGE and are Ready"
+            if [ "$current" -ge "$MIN_INSTANCES" ] && [ "$current" = "$total" ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::$WORKLOAD does not have $MIN_INSTANCES Ready instances running $IMAGE, and no others, after 10 minutes"
+          exit 1
+
+      # The public site must answer. When the release serves /version (every
+      # release built with this workflow's server.mjs), it must also report the
+      # new tag. /version is never cached, and the query string gets past any
+      # cache.
+      - name: Check www.milo-os.com
+        if: steps.release.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SERVES_VERSION: ${{ steps.commit.outputs.serves_version }}
+        run: |
+          for i in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -m 15 -w '%{http_code}' "${PUBLIC_URL}/?run=${GITHUB_RUN_ID}-${i}" || true)"
+            if [ "$SERVES_VERSION" = true ]; then
+              served="$(curl -fsS -m 15 "${PUBLIC_URL}/version?run=${GITHUB_RUN_ID}-${i}" 2>/dev/null | tr -d '[:space:]' || true)"
+              echo "attempt $i: GET / -> ${code:-000}, /version -> '${served:-nothing}'"
+              [ "$code" = 200 ] && [ "$served" = "$TAG" ] && exit 0
+            else
+              echo "attempt $i: GET / -> ${code:-000} ($TAG has no /version page)"
+              [ "$code" = 200 ] && exit 0
+            fi
+            sleep 20
+          done
+          if [ "$SERVES_VERSION" = true ]; then
+            echo "::error::${PUBLIC_URL} did not answer 200 and report $TAG within 10 minutes"
+          else
+            echo "::error::${PUBLIC_URL} did not answer 200 within 10 minutes"
+          fi
+          exit 1
+
+      - name: Summary
+        if: always() && steps.release.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          {
+            echo "### Datum Compute"
+            echo "- Release: \`$TAG\`"
+            echo "- Workload: \`$WORKLOAD\` in \`$DATUM_PROJECT\`, $MIN_INSTANCES instances"
+            echo "- Image: \`${IMAGE:-none}\`"
+            echo "- Site: $PUBLIC_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
