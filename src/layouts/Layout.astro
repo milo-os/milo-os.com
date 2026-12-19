@@ -142,7 +142,7 @@ const descriptionValue =
         }, 80000);
 
         async function updateStargazerCount() {
-          const API_URL = `https://api.github.com/repos/datum-cloud/milo`;
+          const API_URL = `https://api.github.com/repos/milo-os/milo`;
           const response = await fetch(API_URL);
           // const rateLimitReset = response.headers.get('X-RateLimit-Reset');
           let formattedStarCount = null;
