@@ -4,28 +4,33 @@
     "items": [
       {
         "title": "Operator Portal",
-        "description": "Hosted admin panel for a \"single pane of glass\" business view.",
+        "description": "Staff admin panel for customers, billing, and access in one view.",
         "icon": "circle-gauge"
       },
       {
-        "title": "Customers",
-        "description": "User, Account, Parent Account management w/ standard workflows.",
+        "title": "Organizations & Projects",
+        "description": "Customer orgs, projects, and members with invitations and suspension workflows.",
         "icon": "users"
       },
       {
-        "title": "Staff & Vendors",
-        "description": "A source of truth for RBAC and related workflows.",
-        "icon": "factory"
+        "title": "Identity & Access",
+        "description": "Users, groups, roles, and policy bindings, with service accounts and passkeys.",
+        "icon": "key-round"
       },
       {
-        "title": "Audit Logs",
-        "description": "Unified cross platform event and audit logs.",
+        "title": "Activity & Audit",
+        "description": "Searchable audit logs and a plain-English feed of every change.",
         "icon": "logs"
       },
       {
         "title": "Contacts",
-        "description": "Marketing contacts management with dynamic lists and opt-in.",
+        "description": "Contacts and lists with auto-enrollment, opt-in/opt-out, and broadcasts.",
         "icon": "contact"
+      },
+      {
+        "title": "Vendors",
+        "description": "Vendor registry that publishes your public subprocessor list.",
+        "icon": "factory"
       }
     ]
   },
@@ -33,29 +38,34 @@
     "group": "Product Experience",
     "items": [
       {
-        "title": "Entitlements & Quotas",
-        "description": "Management of feature access, quotas and tiering.",
-        "icon": "lock-keyhole-open"
-      },
-      {
-        "title": "Product Catalog",
-        "description": "Programmable foundation for billing, quoting, feature access.",
+        "title": "Service Catalog",
+        "description": "One registry of services that billing, quotas, and the portal read from.",
         "icon": "book-image"
       },
       {
-        "title": "Fraud & Abuse",
-        "description": "Basic risk and fraud scoring for user signups.",
-        "icon": "cctv"
+        "title": "Entitlements & Quotas",
+        "description": "Feature access, tiers, and quota enforcement per org and project.",
+        "icon": "lock-keyhole-open"
+      },
+      {
+        "title": "Pricing & Offers",
+        "description": "Price lists, metered and fixed prices, versioned offers, discounts, and credits.",
+        "icon": "circle-dollar-sign"
       },
       {
         "title": "Agreements",
-        "description": "Online and offline management of AuP, ToS, MSA, NDA, etc.",
+        "description": "Versioned ToS, AUP, and policies with recorded click-through acceptance.",
         "icon": "receipt-text"
       },
       {
-        "title": "Pricing",
-        "description": "Transparent pricing models tailored for scalability and flexibility.",
-        "icon": "circle-dollar-sign"
+        "title": "Fraud & Abuse",
+        "description": "Sign-up risk scoring (MaxMind, reCAPTCHA) with enforcement policies.",
+        "icon": "cctv"
+      },
+      {
+        "title": "Feedback & Roadmap",
+        "description": "Public roadmap, votes, changelog, and security reports.",
+        "icon": "message-square-plus"
       }
     ]
   },
@@ -63,29 +73,29 @@
     "group": "GTM",
     "items": [
       {
-        "title": "Quoting",
-        "description": "Generate and manage quotes for streamlined sales engagements.",
-        "icon": "badge-percent"
-      },
-      {
-        "title": "Purchase Orders",
-        "description": "An API to support end user procurement tracking.",
-        "icon": "package"
-      },
-      {
         "title": "Billing",
-        "description": "Hub for account statements, two sided ledger, and invoice status.",
+        "description": "Billing accounts, payment methods, and invoices, with Stripe built in.",
         "icon": "credit-card"
       },
       {
-        "title": "Order Management",
-        "description": "A workflow for contract and order lifecycling.",
-        "icon": "shopping-bag"
+        "title": "Usage Metering",
+        "description": "Usage pipeline and meters, invoiced via OpenMeter or Amberflo.",
+        "icon": "zap"
       },
       {
-        "title": "Deal Rooms",
-        "description": "Hosted trust centres for quotes, policies, & agreements.",
-        "icon": "handshake"
+        "title": "Payment Terms & POs",
+        "description": "Invoice terms and sponsored access, with approvals and PO numbers on invoices.",
+        "icon": "package"
+      },
+      {
+        "title": "Contracts",
+        "description": "Setup fees, fixed-term pricing, contract start dates, and first-invoice previews.",
+        "icon": "file-text"
+      },
+      {
+        "title": "Product Analytics",
+        "description": "Turn platform activity into track and identify events via RudderStack.",
+        "icon": "goal"
       }
     ]
   }
