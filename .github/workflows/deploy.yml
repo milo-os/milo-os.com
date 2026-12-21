@@ -239,6 +239,8 @@ jobs:
       - name: Check the Secret
         if: steps.release.outputs.proceed == 'true'
         run: |
+          # The file holds the Secret's values, so remove it however the step ends.
+          trap 'rm -f "$RUNNER_TEMP/secret.json"' EXIT
           datumctl get secret "$SECRET_NAME" -n default --project "$DATUM_PROJECT" -o json \
             >"$RUNNER_TEMP/secret.json" || {
               echo "::error::cannot read Secret $SECRET_NAME; datumctl's error is above. The service account needs get on it"
@@ -264,7 +266,6 @@ jobs:
           for p in problems:
               print(f"::error::Secret has a bad value - {p}")
           sys.exit(1 if problems else 0)' <"$RUNNER_TEMP/secret.json"
-          rm -f "$RUNNER_TEMP/secret.json"
 
       # datumctl compute deploy reads these before and during the rollout. Its
       # rollout watch treats a failed WorkloadDeployment list as transient and
@@ -336,7 +337,7 @@ jobs:
               >"$RUNNER_TEMP/instances.json" 2>"$RUNNER_TEMP/instances.err"; then
               cat "$RUNNER_TEMP/instances.err" >&2
               if grep -qiE 'forbidden|unauthori[sz]ed|permission denied|\b40[13]\b' "$RUNNER_TEMP/instances.err"; then
-                echo "::error::cannot list instances in $DATUM_PROJECT: the service account needs get and list on compute.datumapis.com/instances"
+                echo "::error::cannot list instances in $DATUM_PROJECT: the service account needs list on compute.datumapis.com/instances"
                 exit 1
               fi
               errors=$((errors + 1))
