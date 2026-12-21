@@ -167,6 +167,9 @@ function serveCompressed(req, res, next) {
   next();
 }
 
+// True from the first shutdown signal until the process exits.
+let draining = false;
+
 const server = createServer((req, res) => {
   if (process.env.NODE_ENV !== 'production') {
     console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
@@ -191,7 +194,19 @@ const server = createServer((req, res) => {
     return;
   }
 
-  // Health check endpoints for Kubernetes probes
+  // While draining, close each connection after its response so nothing
+  // upstream keeps reusing one that is about to go away.
+  if (draining) {
+    res.setHeader('Connection', 'close');
+  }
+
+  // Health check endpoints for Kubernetes probes. /readyz fails while the
+  // server drains, so anything that checks it stops sending new requests.
+  if (url === '/readyz' && draining) {
+    res.writeHead(503, { 'Content-Type': 'text/plain' });
+    res.end('draining');
+    return;
+  }
   if (url === '/healthz' || url === '/livez' || url === '/readyz') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('OK');
@@ -213,14 +228,43 @@ server.on('error', (err) => {
   console.error('Server error:', err);
 });
 
-const SHUTDOWN_TIMEOUT_MS = 25_000;
+// Reads a non-negative whole number of milliseconds from the environment.
+function readMs(name, fallback) {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+// Shutdown runs in two phases, both inside Datum Compute's 30 s grace period:
+//
+// 1. Drain (SIGTERM only): keep accepting and serving for DRAIN_DELAY_MS while
+//    /readyz fails. Compute stops the instance without waiting for the edge to
+//    drop it, so new requests can still arrive here for a few seconds.
+// 2. Close: stop accepting, let open requests finish, and force-close what is
+//    left after CLOSE_TIMEOUT_MS.
+//
+// SHUTDOWN_DRAIN_MS sets the drain (default 10000, at most 13000, so the two
+// phases never pass 28 s). SIGINT (Ctrl-C in local use) skips it. A second
+// signal exits at once.
+const CLOSE_TIMEOUT_MS = 15_000;
+const DRAIN_DELAY_MS = Math.min(readMs('SHUTDOWN_DRAIN_MS', 10_000), 13_000);
 let shuttingDown = false;
 
 function shutdown(signal) {
-  if (shuttingDown) return;
+  if (shuttingDown) {
+    console.log(`${signal} received again, exiting now`);
+    server.closeAllConnections();
+    process.exit(0);
+  }
   shuttingDown = true;
-  console.log(`${signal} received, shutting down gracefully...`);
+  draining = true;
 
+  const delay = signal === 'SIGTERM' ? DRAIN_DELAY_MS : 0;
+  console.log(`${signal} received, serving for ${delay} ms before closing`);
+  setTimeout(closeServer, delay).unref();
+}
+
+function closeServer() {
+  console.log('Closing: no new connections, finishing open requests');
   server.close(() => {
     console.log('Server closed');
     process.exit(0);
@@ -228,10 +272,10 @@ function shutdown(signal) {
   server.closeIdleConnections();
 
   setTimeout(() => {
-    console.log('Shutdown timeout reached, closing remaining connections');
+    console.log('Close timeout reached, closing remaining connections');
     server.closeAllConnections();
     process.exit(0);
-  }, SHUTDOWN_TIMEOUT_MS).unref();
+  }, CLOSE_TIMEOUT_MS).unref();
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
