@@ -30,9 +30,15 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./
 COPY --from=build /app/server.mjs ./server.mjs
 
+# The release tag, served at /version and in the X-Site-Version header. The
+# label lets the deploy workflow tell its own images from any other build.
+ARG SITE_VERSION=dev
+LABEL com.milo-os.site-version=$SITE_VERSION
+
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=4321
+ENV SITE_VERSION=$SITE_VERSION
 
 EXPOSE 4321
 CMD ["node", "./server.mjs"]

@@ -260,17 +260,15 @@ forces the order, and it means a short outage of HTTPS on `www`.
   active context, which can be another project. In zsh, do not keep
   `-n ... --project ...` in one unquoted variable: it is not split into words.
 - **Do not edit `milo-os-com.prod.env.datum.net`.** It is shared.
-- **Keep the Kubernetes publish jobs** in `.github/workflows/publish.yml` until
-  Kubernetes is retired. It is the rollback target.
+- **Roll back by redeploying a release.** `publish.yml` is gone. Run the Deploy
+  workflow by hand with an older release tag.
 - `datumctl compute destroy` removes a workload's load balancer together with its
   custom hostnames.
 
 ## After the move
 
-- CI: follow `agents.datum.net` (release-please plus a deploy workflow that builds
-  the image from the release tag and deploys it). Fix `.release-please-manifest.json`
-  first: it says `1.0.0` while the latest tag is `v1.2.5`, and there is no
-  release-please workflow.
+- CI: done. `.github/workflows/deploy.yml` builds each published release and
+  deploys it. See [release.md](release.md).
 - Retire Kubernetes: remove the app from the infra repo, and the hostname entry
   `milo-os-com.prod.env.datum.net` in
   `infrastructure/envoy-gateway-system/gateways/external/production/kustomization.yaml`.
