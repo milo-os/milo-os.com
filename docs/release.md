@@ -49,10 +49,17 @@ exist from the first release that includes this workflow.
 ## Setup
 
 The workflow uses the `datum-compute` environment, which holds the
-`DATUM_SA_CREDENTIALS` secret: the JSON key of a Datum service account that can
-update the `milo-os-com` workload and read the `milo-os-com-secrets` Secret in
-`datum-cloud`. The GHCR package `milo-os-com` must be public, because the
-workload pulls it anonymously.
+`DATUM_SA_CREDENTIALS` secret: the JSON key of a Datum service account in
+`datum-cloud` that can:
+
+- update the `milo-os-com` workload;
+- read the `milo-os-com-secrets` Secret;
+- get and list instances (`compute.datumapis.com/instances`), which the
+  rollout check reads. Without this, the check fails at once with a permission
+  error.
+
+The GHCR package `milo-os-com` must be public, because the workload pulls it
+anonymously.
 
 ## Retired Kubernetes setup
 

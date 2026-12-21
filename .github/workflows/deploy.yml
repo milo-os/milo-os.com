@@ -296,10 +296,28 @@ jobs:
               echo "::error::workload $WORKLOAD is not set to $IMAGE"
               exit 1
             }
+          errors=0
           for i in $(seq 1 40); do
-            # A failed read is retried, not fatal.
-            summary="$(datumctl get instances -n default --project "$DATUM_PROJECT" -o json 2>/dev/null |
-              jq -c --arg wl "$WORKLOAD" --arg image "$IMAGE" '
+            # A denied read fails at once, since retrying cannot fix missing
+            # permissions. Any other failed read prints its error and is
+            # retried, up to 3 times in a row.
+            if ! datumctl get instances -n default --project "$DATUM_PROJECT" -o json \
+              >"$RUNNER_TEMP/instances.json" 2>"$RUNNER_TEMP/instances.err"; then
+              cat "$RUNNER_TEMP/instances.err" >&2
+              if grep -qiE 'forbidden|unauthori[sz]ed|permission denied|\b40[13]\b' "$RUNNER_TEMP/instances.err"; then
+                echo "::error::cannot list instances in $DATUM_PROJECT: the service account needs get and list on compute.datumapis.com/instances"
+                exit 1
+              fi
+              errors=$((errors + 1))
+              if [ "$errors" -ge 3 ]; then
+                echo "::error::datumctl get instances failed 3 times in a row"
+                exit 1
+              fi
+              sleep 15
+              continue
+            fi
+            errors=0
+            summary="$(jq -c --arg wl "$WORKLOAD" --arg image "$IMAGE" '
                 [.items[]
                   | select(.metadata.labels["compute.datumapis.com/workload-name"] == $wl)
                   | {
@@ -310,8 +328,11 @@ jobs:
                 | {
                     total: length,
                     current: (map(select(.image == $image and .ready and (.deleting | not))) | length)
-                  }' || true)"
-            [ -n "$summary" ] || summary='{}'
+                  }' "$RUNNER_TEMP/instances.json")" || {
+              echo "::error::datumctl get instances returned output that is not an instance list"
+              head -c 2000 "$RUNNER_TEMP/instances.json" >&2
+              exit 1
+            }
             total="$(jq -r '.total // 0' <<<"$summary")"
             current="$(jq -r '.current // 0' <<<"$summary")"
             echo "attempt $i: $current of $total instances run $IMAGE and are Ready"
