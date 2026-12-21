@@ -50,13 +50,21 @@ exist from the first release that includes this workflow.
 
 The workflow uses the `datum-compute` environment, which holds the
 `DATUM_SA_CREDENTIALS` secret: the JSON key of a Datum service account in
-`datum-cloud` that can:
+`datum-cloud` that can, in namespace `default`:
 
-- update the `milo-os-com` workload;
-- read the `milo-os-com-secrets` Secret;
-- get and list instances (`compute.datumapis.com/instances`), which the
-  rollout check reads. Without this, the check fails at once with a permission
-  error.
+| Resource                                    | Verbs             | Used by                          |
+| ------------------------------------------- | ----------------- | -------------------------------- |
+| `compute.datumapis.com/workloads`           | get, update       | the deploy and the rollout check |
+| `compute.datumapis.com/workloaddeployments` | list              | the deploy's rollout watch       |
+| `compute.datumapis.com/instances`           | list              | the rollout check                |
+| `networking.datumapis.com/networks`         | get               | the deploy (network `default`)   |
+| `networking.datumapis.com/httpproxies`      | get, list, update | the deploy (the site's URL)      |
+| `networking.datumapis.com/networkservices`  | get, list, update | the deploy (the URL's backends)  |
+| `secrets` (`milo-os-com-secrets`)           | get               | the Secret check                 |
+
+The list verbs cannot be limited to one name. The workflow reads each of these
+before it deploys, so a missing read fails at once with datumctl's error. A
+missing update fails the deploy step with the API's error.
 
 The GHCR package `milo-os-com` must be public, because the workload pulls it
 anonymously.

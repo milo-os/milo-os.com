@@ -239,8 +239,12 @@ jobs:
       - name: Check the Secret
         if: steps.release.outputs.proceed == 'true'
         run: |
-          datumctl get secret "$SECRET_NAME" -n default --project "$DATUM_PROJECT" -o json |
-            python3 -I -c '
+          datumctl get secret "$SECRET_NAME" -n default --project "$DATUM_PROJECT" -o json \
+            >"$RUNNER_TEMP/secret.json" || {
+              echo "::error::cannot read Secret $SECRET_NAME; datumctl's error is above. The service account needs get on it"
+              exit 1
+            }
+          python3 -I -c '
           import base64, json, sys
           required = ["APP_ID", "APP_INSTALLATION_ID", "APP_PRIVATE_KEY"]
           multiline = {"APP_PRIVATE_KEY"}
@@ -259,7 +263,29 @@ jobs:
                   problems.append(f"{key}: contains control characters")
           for p in problems:
               print(f"::error::Secret has a bad value - {p}")
-          sys.exit(1 if problems else 0)'
+          sys.exit(1 if problems else 0)' <"$RUNNER_TEMP/secret.json"
+          rm -f "$RUNNER_TEMP/secret.json"
+
+      # datumctl compute deploy reads these before and during the rollout. Its
+      # rollout watch treats a failed WorkloadDeployment list as transient and
+      # keeps polling, so a missing grant would hang the job instead of failing
+      # it. Read each one here so a denied read fails at once with its error.
+      - name: Check the deploy can read what it needs
+        if: steps.release.outputs.proceed == 'true'
+        run: |
+          read_or_fail() {
+            local what="$1"
+            shift
+            if ! datumctl "$@" -n default --project "$DATUM_PROJECT" -o name >/dev/null; then
+              echo "::error::cannot $what; datumctl's error is above"
+              exit 1
+            fi
+          }
+          read_or_fail "get workload $WORKLOAD" get workloads "$WORKLOAD"
+          read_or_fail "get network default" get networks default
+          read_or_fail "list httpproxies" get httpproxies -l "compute.datumapis.com/workload-name=$WORKLOAD"
+          read_or_fail "list networkservices" get networkservices -l "compute.datumapis.com/workload-name=$WORKLOAD"
+          read_or_fail "list workloaddeployments" get workloaddeployments -l "compute.datumapis.com/workload-name=$WORKLOAD"
 
       # Compute replaces instances by deleting and recreating them, one at a
       # time, waiting for each to be ready (OrderedReady, the default). With two
@@ -291,8 +317,13 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
         run: |
-          datumctl get workload "$WORKLOAD" -n default --project "$DATUM_PROJECT" -o json |
-            jq -e --arg image "$IMAGE" '[.. | .image? | strings] | any(. == $image)' >/dev/null || {
+          datumctl get workload "$WORKLOAD" -n default --project "$DATUM_PROJECT" -o json \
+            >"$RUNNER_TEMP/workload.json" || {
+              echo "::error::cannot read workload $WORKLOAD; datumctl's error is above"
+              exit 1
+            }
+          jq -e --arg image "$IMAGE" '[.. | .image? | strings] | any(. == $image)' \
+            "$RUNNER_TEMP/workload.json" >/dev/null || {
               echo "::error::workload $WORKLOAD is not set to $IMAGE"
               exit 1
             }
