@@ -288,6 +288,30 @@ jobs:
           read_or_fail "list networkservices" get networkservices -l "compute.datumapis.com/workload-name=$WORKLOAD"
           read_or_fail "list workloaddeployments" get workloaddeployments -l "compute.datumapis.com/workload-name=$WORKLOAD"
 
+      # Probe the public site twice a second while the instances switch, to
+      # show whether any visitor request fails. Each request runs in the
+      # background, so a slow one does not slow the rate.
+      - name: Start probing www.milo-os.com
+        id: probe
+        if: steps.release.outputs.proceed == 'true'
+        env:
+          PROBE_LOG: ${{ runner.temp }}/probe.log
+        run: |
+          : >"$PROBE_LOG"
+          # shellcheck disable=SC2016 # expands in the child shell
+          nohup bash -c '
+            i=0
+            while :; do
+              i=$((i + 1))
+              (
+                sent="$(date -u +%H:%M:%S.%3N)"
+                code="$(curl -s -o /dev/null -m 5 -w "%{http_code}" "${PUBLIC_URL}/?probe=${GITHUB_RUN_ID}-${i}" || true)"
+                echo "$sent ${code:-000}" >>"$PROBE_LOG"
+              ) &
+              sleep 0.5
+            done' >/dev/null 2>&1 &
+          echo "pid=$!" >>"$GITHUB_OUTPUT"
+
       # Compute replaces instances by deleting and recreating them, one at a
       # time, waiting for each to be ready (OrderedReady, the default). With two
       # instances, one always serves while the other is replaced.
@@ -375,6 +399,36 @@ jobs:
           done
           echo "::error::$WORKLOAD does not have $MIN_INSTANCES Ready instances running $IMAGE, and no others, after 10 minutes"
           exit 1
+
+      # A failed probe is a warning, not a failed deploy: the site has already
+      # switched, and a rollback run would look broken too.
+      - name: Stop probing www.milo-os.com
+        if: always() && steps.probe.outputs.pid != ''
+        env:
+          PROBE_PID: ${{ steps.probe.outputs.pid }}
+          PROBE_LOG: ${{ runner.temp }}/probe.log
+        run: |
+          kill "$PROBE_PID" 2>/dev/null || true
+          # Let requests already sent finish (curl -m 5).
+          sleep 6
+          total="$(wc -l <"$PROBE_LOG")"
+          failed="$(awk '$2 != "200"' "$PROBE_LOG" | sort)"
+          count="$(grep -c . <<<"$failed" || true)"
+          if [ "$count" -gt 0 ]; then
+            echo "::warning title=Requests failed during the switch::$count of $total requests to $PUBLIC_URL got no 200 (000 means no answer within 5 s)"
+            echo "Failed requests (UTC time sent, status):"
+            echo "$failed"
+            {
+              echo "### Probe of $PUBLIC_URL"
+              echo "$count of $total requests got no 200 while the instances switched:"
+              echo '```'
+              echo "$failed"
+              echo '```'
+            } >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "All $total requests to $PUBLIC_URL answered 200"
+            echo "- Probe: all $total requests to $PUBLIC_URL answered 200 while the instances switched" >>"$GITHUB_STEP_SUMMARY"
+          fi
 
       # The public site must answer. When the release serves /version (every
       # release built with this workflow's server.mjs), it must also report the

@@ -26,6 +26,16 @@ Publish a GitHub release with a tag like `v1.2.13`. The Deploy workflow
    - if the release serves `/version` (releases that include this workflow), it
      returns the tag.
 
+While the instances switch, the workflow requests `https://www.milo-os.com/`
+twice a second. Any request that gets no 200 within 5 s shows as a warning in
+the run summary, with its time. It does not fail the run, because the site has
+already switched by then.
+
+On SIGTERM, an instance keeps serving for 10 s (`SHUTDOWN_DRAIN_MS`) before it
+closes, because Compute does not wait for the edge to stop sending it requests.
+The instance that drains is the one being replaced, so the first release with
+this change still switches the old way. The release after it is the first test.
+
 Only the latest release deploys automatically. A pre-release, or an older
 version published late, is skipped with a warning. A release that is newer than
 the latest release but is not the latest fails the run, so a person checks it.
