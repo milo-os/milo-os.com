@@ -26,6 +26,7 @@
     "@astrojs/alpinejs": "1.0.0",
     "@astrojs/mdx": "7.0.8",
     "@astrojs/node": "11.1.15",
+    "@astrojs/rss": "^4.0.20",
     "@lucide/astro": "^1.27.0",
     "@tailwindcss/aspect-ratio": "^0.4.2",
     "@tailwindcss/typography": "^0.5.20",

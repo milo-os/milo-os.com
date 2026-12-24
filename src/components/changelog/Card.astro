@@ -1,5 +1,6 @@
 ---
 import Bullet from '@v1/assets/icons/bullet.svg';
+import Toolbar from '@components/changelog/Toolbar.astro';
 import { changelogs, type ChangelogEntry } from '@/src/libs/milo';
 import { processCalloutMarkdown } from '@/src/utils/calloutUtils';
 import { formatDate } from '@utils/dateUtils';
@@ -9,32 +10,88 @@ const entries = await changelogs();
 
 {
   entries.length > 0 ? (
-    entries.map((entry: ChangelogEntry) => async () => (
-      <li class="display-card--item" id={entry.id}>
-        <div class="display-card--item-meta item-neta--timeline">
-          <Bullet class="text-canyon-clay" />
-        </div>
-        <div class="display-card--item-content">
-          <p class="text-sm">
-            <time datetime={entry.createdAt}>
-              {formatDate(entry.createdAt, 'en-US', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-                timeZone: 'UTC',
-              })}
-            </time>
-            {[entry.product, ...entry.tags].filter(Boolean).map((label) => ` · ${label}`)}
-          </p>
-          <h4>{entry.title}</h4>
-          <div class="space-y-4" set:html={await processCalloutMarkdown(entry.body)} />
-        </div>
-      </li>
-    ))
+    <Fragment>
+      <Toolbar entries={entries} />
+
+      <ul class="display-card--list display-card--timeline" data-changelog-list>
+        {entries.map((entry: ChangelogEntry) => async () => (
+          <li
+            class="display-card--item changelog-entry"
+            id={`changelog-${entry.id}`}
+            data-product={entry.product ?? ''}
+            data-date={entry.createdAt}
+            data-tags={JSON.stringify(entry.tags)}
+          >
+            <div class="display-card--item-meta item-neta--timeline">
+              <Bullet class="text-canyon-clay" />
+            </div>
+            <div class="display-card--item-content">
+              <p class="changelog-entry-meta">
+                <time datetime={entry.createdAt}>
+                  {formatDate(entry.createdAt, 'en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                </time>
+                <span class="changelog-entry-tags">
+                  {entry.product && (
+                    <button
+                      type="button"
+                      class="changelog-entry-tag"
+                      data-changelog-filter="product"
+                      data-value={entry.product}
+                      title={`Show only ${entry.product}`}
+                    >
+                      {entry.product}
+                    </button>
+                  )}
+                  {entry.tags.map((tag) => (
+                    <button
+                      type="button"
+                      class="changelog-entry-tag"
+                      data-changelog-filter="tag"
+                      data-value={tag}
+                      title={`Show only ${tag}`}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </span>
+              </p>
+              <h4>
+                <span class="changelog-entry-title-text">{entry.title}</span>
+                <a
+                  href={`#changelog-${entry.id}`}
+                  class="changelog-entry-permalink"
+                  aria-label={`Link to ${entry.title}`}
+                >
+                  #
+                </a>
+              </h4>
+              <div
+                class="changelog-entry-body space-y-4"
+                set:html={await processCalloutMarkdown(entry.body)}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <p class="changelog-empty" data-changelog-empty hidden>
+        Nothing matches those filters yet.
+        <button type="button" class="changelog-clear" data-changelog-clear-all>
+          Clear filters
+        </button>
+      </p>
+
+      <nav class="changelog-pager" aria-label="Changelog pages" data-changelog-pager hidden />
+    </Fragment>
   ) : (
-    <li class="text-muted-foreground text-center">
+    <p class="text-muted-foreground text-center">
       The changelog is unavailable right now. Read it in the
       <a href="https://www.datum.net/docs/changelog-milo">docs</a>.
-    </li>
+    </p>
   )
 }

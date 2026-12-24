@@ -1,0 +1,121 @@
+---
+import { ArrowDownUp, Funnel, Rss, Search } from '@lucide/astro';
+import type { ChangelogRange } from '@libs/changelogView';
+import type { ChangelogEntry } from '@libs/changelogMdx';
+
+interface Props {
+  entries: ChangelogEntry[];
+}
+
+const { entries } = Astro.props as Props;
+
+function countBy(values: string[]): Array<{ name: string; count: number }> {
+  return [...new Set(values)].map((name) => ({
+    name,
+    count: values.filter((value) => value === name).length,
+  }));
+}
+
+const tagFacets = countBy(entries.flatMap((entry) => entry.tags)).sort((a, b) => b.count - a.count);
+const productFacets = countBy(
+  entries.flatMap((entry) => (entry.product ? [entry.product] : []))
+).sort((a, b) => a.name.localeCompare(b.name));
+
+const RANGE_OPTIONS: Array<{ value: ChangelogRange; label: string }> = [
+  { value: 'all', label: 'All time' },
+  { value: 'week', label: 'Past week' },
+  { value: 'month', label: 'Past month' },
+  { value: 'ytd', label: 'Year to date' },
+];
+---
+
+<div class="changelog-toolbar">
+  <div class="changelog-toolbar-bar">
+    <div class="changelog-toolbar-tools">
+      <button
+        type="button"
+        class="changelog-toolbar-button"
+        data-changelog-filters-toggle
+        aria-expanded="false"
+        aria-controls="changelog-filters"
+      >
+        <Funnel class="size-4.5" aria-hidden="true" />
+        <span data-changelog-filters-label>Filters</span>
+        <span class="changelog-toolbar-filter-count" data-changelog-filters-count hidden></span>
+      </button>
+      <div class="changelog-toolbar-search" data-changelog-search-root>
+        <label class="changelog-toolbar-search-field">
+          <Search class="size-4.5" aria-hidden="true" />
+          <span class="sr-only">Search changelog</span>
+          <input
+            type="search"
+            placeholder="Search"
+            data-changelog-search
+            autocomplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls="changelog-search-results"
+          />
+        </label>
+        <ul
+          id="changelog-search-results"
+          class="changelog-search-results"
+          role="listbox"
+          aria-label="Changelog results"
+          data-changelog-results
+          hidden
+        >
+        </ul>
+        <p class="sr-only" role="status" data-changelog-status></p>
+      </div>
+    </div>
+    <a href="/changelog.xml" class="changelog-toolbar-button" title="RSS feed">
+      <Rss class="size-4.5" aria-hidden="true" />
+      <span>RSS</span>
+    </a>
+  </div>
+  <div id="changelog-filters" class="changelog-toolbar-panel" hidden>
+    <label class="changelog-select">
+      <span class="sr-only">Filter by area</span>
+      <select data-changelog-product>
+        <option value="">All areas</option>
+        {
+          productFacets.map((product) => (
+            <option value={product.name}>
+              {product.name} ({product.count})
+            </option>
+          ))
+        }
+      </select>
+    </label>
+    <label class="changelog-select">
+      <span class="sr-only">Filter by type</span>
+      <select data-changelog-tag>
+        <option value="">All types</option>
+        {
+          tagFacets.map((tag) => (
+            <option value={tag.name}>
+              {tag.name} ({tag.count})
+            </option>
+          ))
+        }
+      </select>
+    </label>
+    <div class="changelog-summary" data-changelog-summary tabindex="-1" role="status">
+      <span data-changelog-summary-text>{`${entries.length} updates`}</span>
+      <button type="button" class="changelog-clear" data-changelog-clear hidden>Clear</button>
+    </div>
+    <label class="changelog-select">
+      <span class="sr-only">Show updates from</span>
+      <select data-changelog-range>
+        {RANGE_OPTIONS.map((option) => <option value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+    <button type="button" class="changelog-toolbar-button" data-changelog-sort data-order="recent">
+      <ArrowDownUp class="size-4.5" aria-hidden="true" />
+      <span>Sort by: <span data-changelog-sort-label>Recent</span></span>
+    </button>
+  </div>
+</div>

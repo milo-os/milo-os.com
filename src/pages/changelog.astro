@@ -1,6 +1,6 @@
 ---
 export const prerender = true;
-import '@v1/styles/page-roadmap.css';
+import '@v1/styles/page-changelog.css';
 import { getCollectionEntry } from '@utils/collectionUtils';
 
 import Layout from '@layouts/Layout.astro';
@@ -18,7 +18,13 @@ const title = fm.title;
 const description = fm.description;
 ---
 
-<Layout title={title} description={description} bodyClass="changelog-page" meta={meta}>
+<Layout
+  title={title}
+  description={description}
+  bodyClass="changelog-page"
+  meta={meta}
+  feed={{ title: 'Milo Changelog', href: '/changelog.xml' }}
+>
   <section class="datum-container">
     <Hero class="dark" iconName={fm.iconName} title={title} subtitle={fm.subtitle} />
 
@@ -26,11 +32,9 @@ const description = fm.description;
       <div class="section--block-inner max-w-306">
         <div class="display-card bg-glacier-mist-700 text-midnight-fjord">
           <div class="display-card--content">
-            <ul class="display-card--list display-card--timeline">
-              <Card server:defer>
-                <Skeleton slot="fallback" />
-              </Card>
-            </ul>
+            <Card server:defer>
+              <Skeleton slot="fallback" />
+            </Card>
           </div>
         </div>
       </div>
@@ -39,3 +43,8 @@ const description = fm.description;
     <Footer />
   </section>
 </Layout>
+
+<script>
+  // The list arrives after load (server:defer); this waits for it.
+  import '@components/changelog/search';
+</script>
