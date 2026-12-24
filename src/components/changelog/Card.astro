@@ -1,33 +1,40 @@
 ---
 import Bullet from '@v1/assets/icons/bullet.svg';
-import { changelogs, type ChangelogProps } from '@/src/libs/milo';
+import { changelogs, type ChangelogEntry } from '@/src/libs/milo';
 import { processCalloutMarkdown } from '@/src/utils/calloutUtils';
+import { formatDate } from '@utils/dateUtils';
 
-const changelogsEntries = await changelogs();
-const { limit } = Astro.props;
-const entries = limit ? changelogsEntries.slice(0, limit) : changelogsEntries;
+const entries = await changelogs();
 ---
 
 {
   entries.length > 0 ? (
-    entries.map((entry: ChangelogProps) => async () => (
-      <li class="display-card--item">
+    entries.map((entry: ChangelogEntry) => async () => (
+      <li class="display-card--item" id={entry.id}>
         <div class="display-card--item-meta item-neta--timeline">
-          <Bullet class={limit ? 'text-aurora-moss' : 'text-canyon-clay'} />
+          <Bullet class="text-canyon-clay" />
         </div>
-        <div
-          class={
-            limit
-              ? 'display-card--item-content text-white [&_*]:text-white'
-              : 'display-card--item-content'
-          }
-        >
+        <div class="display-card--item-content">
+          <p class="text-sm">
+            <time datetime={entry.createdAt}>
+              {formatDate(entry.createdAt, 'en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                timeZone: 'UTC',
+              })}
+            </time>
+            {[entry.product, ...entry.tags].filter(Boolean).map((label) => ` · ${label}`)}
+          </p>
           <h4>{entry.title}</h4>
-          <div set:html={await processCalloutMarkdown(entry.body)} />
+          <div class="space-y-4" set:html={await processCalloutMarkdown(entry.body)} />
         </div>
       </li>
     ))
   ) : (
-    <li class="text-center text-muted-foreground">No changelog entries found.</li>
+    <li class="text-muted-foreground text-center">
+      The changelog is unavailable right now. Read it in the
+      <a href="https://www.datum.net/docs/changelog-milo">docs</a>.
+    </li>
   )
 }

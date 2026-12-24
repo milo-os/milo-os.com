@@ -1,22 +1,18 @@
 import { graph } from '@/src/libs/github';
 import { Cache } from '@libs/cache';
 
-import changelogsFallbackData from '@content/changelog.json';
+import {
+  DOCS_CHANGELOG_SOURCE_URL,
+  parseDocsChangelog,
+  type ChangelogEntry,
+} from '@libs/changelogMdx';
+import { loadWithFallback } from '@libs/staleFallback';
 
 const cache = new Cache('.cache');
 const owner = 'datum-cloud';
 
 type RoadmapProps = {
   number: number;
-  id: string;
-  title: string;
-  body: string;
-  url: string;
-  labels?: { nodes: Array<{ name: string }> };
-  createdAt: string;
-};
-
-type ChangelogProps = {
   id: string;
   title: string;
   body: string;
@@ -142,98 +138,19 @@ async function roadmaps(): Promise<RoadmapProps[]> {
   }
 }
 
-async function changelogs(): Promise<ChangelogProps[]> {
-  let changelogs: ChangelogProps[] = [];
-
-  type ResponseProps = {
-    repository: {
-      discussions: {
-        nodes: [
-          {
-            id: string;
-            title: string;
-            body: string;
-            url: string;
-            createdAt: string;
-            labels: {
-              nodes: Array<{
-                name: string;
-              }>;
-            };
-          },
-        ];
-      };
-    };
-  };
-
-  const name = 'datum';
-  const categoryVariables = {
-    owner,
-    name,
-    slug: 'product-updates-and-releases',
-  };
-
-  if (cache.has('changelogs')) {
-    return cache.get<ChangelogProps[]>('changelogs') as ChangelogProps[];
-  } else {
-    try {
-      const categoryQuery = `
-      query ($owner:String!, $name:String!, $slug:String!) {
-        repository(owner: $owner, name: $name) {
-          discussionCategory(slug: $slug){
-            id,
-          }
-        }
-      }`;
-
-      const categoryResponse = (await graph(categoryQuery, categoryVariables)) as {
-        repository: { discussionCategory: { id: string } };
-      };
-
-      const categoryId = categoryResponse.repository.discussionCategory.id as string;
-
-      const query = `
-      query ($owner:String!, $name:String!, $categoryId:ID!) {
-        repository(owner: $owner, name: $name) {
-          discussions(first: 30, after: null, categoryId: $categoryId) {
-            nodes {
-              id,
-              title,
-              body,
-              url,
-              createdAt,
-              labels (first: 5, last: null) {
-                nodes {
-                  name,
-                  color,
-                }
-              },
-            }
-          }
-        }
-      }
-    `;
-
-      const variables = {
-        owner,
-        name,
-        categoryId,
-      };
-      const response = (await graph(query, variables)) as ResponseProps;
-      changelogs = Object(response.repository.discussions.nodes).map((log: ChangelogProps) => ({
-        ...log,
-      }));
-      cache.set('changelogs', changelogs, 1000 * 60 * 10); // cache for 10 minutes
-      return changelogs;
-    } catch {
-      if (changelogs.length < 1) {
-        console.log('Changelogs: Using static roadmap data as fallback.');
-        changelogs = changelogsFallbackData as ChangelogProps[];
-      }
-
-      return changelogs;
-    }
+async function fetchDocsChangelog(): Promise<ChangelogEntry[]> {
+  const response = await fetch(DOCS_CHANGELOG_SOURCE_URL, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} fetching ${DOCS_CHANGELOG_SOURCE_URL}`);
   }
+  return parseDocsChangelog(await response.text());
 }
 
-export { stargazerCount, roadmaps, changelogs, type RoadmapProps, type ChangelogProps };
+// Source of truth is the Mintlify changelog (datum.net/docs/changelog-milo).
+async function changelogs(): Promise<ChangelogEntry[]> {
+  return loadWithFallback(cache, 'changelogs', fetchDocsChangelog);
+}
+
+export { stargazerCount, roadmaps, changelogs, type RoadmapProps, type ChangelogEntry };
