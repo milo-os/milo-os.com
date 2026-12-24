@@ -1,81 +1,171 @@
 @layer components {
-  .changelog-container {
-    @apply mx-auto max-w-6xl;
+  .changelog-toolbar {
+    @apply border-glacier-mist-900 mb-10 flex flex-col gap-5 border-b pb-6 md:mb-14;
   }
 
-  .changelog-item {
-    @apply relative flex gap-12 last:mb-0 md:gap-24 lg:gap-36 last:[&>.changelog-item--content]:pb-0;
+  .changelog-toolbar-bar {
+    @apply flex flex-wrap items-center justify-between gap-x-6 gap-y-3;
   }
 
-  .changelog-item--timeline {
-    @apply relative flex flex-shrink-0 flex-col items-center;
-  }
-
-  .changelog-item--timeline-dot {
-    @apply z-10 h-[19px] w-[19px] overflow-hidden rounded-full;
-  }
-
-  .changelog-item--timeline-line {
-    @apply w-px flex-1 bg-white/10;
-  }
-
-  .changelog-item:last-child .changelog-item--timeline-line {
-    @apply hidden;
-  }
-
-  .changelog-item--content {
-    @apply min-w-0 flex-1 pb-16 md:pb-28 lg:pb-38;
-  }
-
-  .changelog-item--date {
-    @apply font-alliance text-aurora-moss mb-6 text-sm font-medium tracking-wider uppercase;
-  }
-
-  .changelog-item--main {
-    @apply space-y-6;
-  }
-
-  .changelog-item--title {
-    @apply font-alliance mb-8 text-2xl leading-[1.22] font-medium tracking-[0.5px] text-white md:text-3xl lg:text-[38px];
-  }
-
-  .changelog-item--description {
-    @apply font-alliance prose lg:text-19 prose-headings:font-alliance prose-headings:text-white prose-headings:text-2xl mb-10 max-w-none text-lg leading-[1.69] font-normal md:text-xl [&_*]:text-white/80;
-    @apply prose-a:hover:text-white;
-  }
-
-  .changelog-item--tags {
-    @apply flex flex-col gap-6;
-  }
-
-  .changelog-item--tag-group {
+  .changelog-toolbar-tools {
     @apply flex items-center gap-6;
   }
 
-  .changelog-item--tag {
-    @apply font-alliance rounded-lg border px-4 py-2 text-sm font-semibold;
+  .changelog-toolbar-button,
+  .changelog-toolbar-search-field {
+    @apply text-midnight-fjord/70 flex items-center gap-2 text-sm font-medium;
   }
 
-  .changelog-item--tag-description {
-    @apply font-alliance text-base leading-relaxed font-normal text-white opacity-80 md:text-lg;
-  }
+  .changelog-toolbar-button {
+    @apply hover:text-midnight-fjord cursor-pointer no-underline;
 
-  .changelog-item--tag--fixed {
-    @apply border-blush-quartz text-blush-quartz;
-  }
-
-  .changelog-item--tag--new {
-    @apply border-aurora-moss text-aurora-moss;
-  }
-
-  .changelog-item--tag--changed {
-    @apply border-light-gray text-light-gray;
-  }
-
-  /* Responsive adjustments */
-  @media (max-width: 768px) {
-    .changelog-item {
-      @apply gap-4;
+    &[aria-expanded='true'],
+    &[data-active='true'] {
+      @apply text-midnight-fjord;
     }
+  }
+
+  .changelog-toolbar-filter-count {
+    @apply bg-midnight-fjord inline-flex size-5 items-center justify-center rounded-full text-xs text-white;
+  }
+
+  .changelog-toolbar-search {
+    @apply relative;
+  }
+
+  .changelog-toolbar-search-field {
+    @apply cursor-text;
+
+    input {
+      @apply text-midnight-fjord w-24 bg-transparent outline-none sm:w-40;
+    }
+  }
+
+  .changelog-toolbar-panel {
+    @apply flex flex-wrap items-center gap-3 md:flex-nowrap;
+  }
+
+  .changelog-select {
+    @apply min-w-36 flex-1;
+
+    select {
+      @apply text-midnight-fjord border-glacier-mist-900 hover:border-midnight-fjord w-full cursor-pointer appearance-none rounded-lg border bg-white py-2 pr-9 pl-3.5 text-sm font-medium;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230c1d31' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
+    }
+
+    select[data-active='true'] {
+      @apply border-midnight-fjord;
+    }
+  }
+
+  .changelog-summary {
+    @apply text-midnight-fjord/70 flex shrink-0 items-center gap-3 text-sm outline-none;
+  }
+
+  .changelog-clear {
+    @apply cursor-pointer underline hover:no-underline;
+  }
+
+  .changelog-search-results {
+    @apply border-glacier-mist-900 absolute top-full left-0 z-30 m-0 mt-3 max-h-80 list-none overflow-y-auto overscroll-contain border bg-white p-0 shadow-lg;
+    width: min(26rem, calc(100vw - 5rem));
+  }
+
+  .changelog-search-option {
+    @apply border-glacier-mist-900 flex cursor-pointer flex-col gap-1 border-b px-4 py-3 last:border-b-0;
+
+    &[aria-selected='true'] {
+      @apply bg-glacier-mist-800;
+    }
+  }
+
+  .changelog-search-option-title {
+    @apply text-midnight-fjord text-sm font-semibold;
+  }
+
+  .changelog-search-option-date,
+  .changelog-search-option-snippet,
+  .changelog-search-empty {
+    @apply text-midnight-fjord/60 text-sm;
+  }
+
+  .changelog-search-empty {
+    @apply px-4 py-3;
+  }
+
+  .changelog-search-results mark {
+    @apply bg-aurora-moss text-inherit;
+  }
+
+  .changelog-entry {
+    @apply scroll-mt-6;
+  }
+
+  .changelog-entry-meta {
+    @apply flex flex-wrap items-center gap-3 text-sm;
+  }
+
+  .changelog-entry-tags {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .changelog-entry-tag {
+    @apply text-midnight-fjord/70 hover:text-midnight-fjord hover:border-midnight-fjord cursor-pointer rounded-lg border border-current/30 px-1.5 py-0.5;
+  }
+
+  .changelog-entry-permalink {
+    @apply ml-2 no-underline opacity-30 hover:opacity-100 focus-visible:opacity-100;
+  }
+
+  .changelog-entry--flash .display-card--item-content {
+    animation: changelog-entry-flash 1.6s ease-out;
+  }
+
+  @keyframes changelog-entry-flash {
+    0%,
+    35% {
+      box-shadow: 0 0 0 2px var(--canyon-clay);
+    }
+    100% {
+      box-shadow: 0 0 0 2px transparent;
+    }
+  }
+
+  .display-card--timeline li.changelog-entry--last .item-neta--timeline::after {
+    @apply hidden;
+  }
+
+  .changelog-empty {
+    @apply text-midnight-fjord text-center;
+  }
+
+  .changelog-pager {
+    @apply border-glacier-mist-900 mt-10 flex flex-wrap items-center justify-between gap-4 border-t pt-8;
+  }
+
+  .changelog-pager-pages {
+    @apply order-3 flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto;
+  }
+
+  .changelog-pager-link {
+    @apply text-midnight-fjord border-glacier-mist-900 hover:border-midnight-fjord min-w-10 rounded-lg border px-3 py-2 text-center text-sm font-medium no-underline;
+
+    &[aria-current='page'] {
+      @apply bg-midnight-fjord border-midnight-fjord text-white;
+    }
+
+    &[aria-disabled='true'] {
+      @apply cursor-default opacity-40 hover:border-transparent;
+    }
+  }
+
+  .changelog-pager-step {
+    @apply border-transparent;
+  }
+
+  .changelog-pager-gap {
+    @apply text-midnight-fjord/60 px-1;
   }
 }

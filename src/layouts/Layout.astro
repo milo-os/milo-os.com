@@ -14,6 +14,7 @@ const {
   dataTheme = '',
   bodyClass = 'template',
   meta,
+  feed,
 } = Astro.props as LayoutProps;
 
 const mode = import.meta.env.MODE || process.env.NODE_ENV;
@@ -33,6 +34,11 @@ const descriptionValue =
   <head>
     <meta charset="UTF-8" />
     <link rel="sitemap" href="/sitemap.xml" />
+    {
+      feed && (
+        <link rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />
+      )
+    }
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png" sizes="96x96" />

@@ -12,6 +12,7 @@ export interface LayoutProps {
   fluid?: boolean;
   dataTheme: string;
   bodyClass?: string;
+  feed?: { title: string; href: string };
   meta?: {
     title?: string;
     description?: string;

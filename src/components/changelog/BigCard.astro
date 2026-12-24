@@ -1,7 +1,7 @@
 ---
 import Button from '@components/Button.astro';
 import Bullet from '@v1/assets/icons/bullet.svg';
-import { changelogs, type ChangelogProps } from '@/src/libs/milo';
+import { changelogs, type ChangelogEntry } from '@/src/libs/milo';
 import { processCalloutMarkdown } from '@/src/utils/calloutUtils';
 
 const changelogsEntries = await changelogs();
@@ -19,7 +19,7 @@ const entries = limit ? changelogsEntries.slice(0, limit) : changelogsEntries;
           </div>
           <div class="display-card--content">
             <ul class="display-card--list display-card--timeline timeline-alt">
-              {entries.map((entry: ChangelogProps) => async () => (
+              {entries.map((entry: ChangelogEntry) => async () => (
                 <li class="display-card--item">
                   <div class="display-card--item-meta item-neta--timeline">
                     <Bullet class={limit ? 'text-aurora-moss' : 'text-canyon-clay'} />

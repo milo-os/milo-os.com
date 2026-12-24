@@ -65,12 +65,12 @@ The app reads configuration from [.env.example](.env.example). The most importan
 | :------- | :------- | :---------- |
 | `SITE_URL` | No | Public site URL (default: `http://www.milo-os.com`) |
 | `PORT` | No | Server port (default: `4321`) |
-| `APP_ID` | Yes* | GitHub App ID for roadmap and changelog data |
+| `APP_ID` | Yes* | GitHub App ID for roadmap data |
 | `APP_INSTALLATION_ID` | Yes* | GitHub App installation ID |
 | `APP_PRIVATE_KEY` | Yes* | GitHub App private key (PEM) |
 | `CACHE_CLEAR_SECRET` | Yes* | Secret for authenticating the cache-clear endpoint |
 
-* Required for full functionality. The site can still render without these values, but dynamic features such as roadmap data and changelog data will not work.
+* Required for full functionality. The site can still render without these values, but dynamic features such as roadmap data will not work. The changelog needs no credentials: it is read from the docs repo.
 
 ## Project structure
 
