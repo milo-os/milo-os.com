@@ -5,7 +5,7 @@ export const prerender = false;
 import rss from '@astrojs/rss';
 import type { APIRoute } from 'astro';
 import { changelogs } from '@libs/milo';
-import { processCalloutMarkdown } from '@utils/calloutUtils';
+import { processChangelogMarkdown } from '@utils/calloutUtils';
 
 const CHANGELOG_URL = 'https://www.milo-os.com/changelog/';
 
@@ -18,7 +18,7 @@ export const GET: APIRoute = async () => {
 
   // Feed readers treat the description as HTML, so send the body rendered.
   const descriptions = await Promise.all(
-    entries.map((entry) => processCalloutMarkdown(entry.body))
+    entries.map((entry) => processChangelogMarkdown(entry.body))
   );
 
   const feed = await rss({

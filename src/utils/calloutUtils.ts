@@ -16,8 +16,9 @@ export const calloutStyles: Record<string, { textClass: string; icon: string }> 
   caution: { textClass: 'text-yellow-700', icon: '🚨' },
 };
 
-export const processCalloutMarkdown = async (markdown: string) => {
-  const processedHtml = await remark().use(remarkHtml, { sanitize: false }).process(markdown);
+// Changelog bodies come from another repo, so raw HTML is dropped.
+export const processChangelogMarkdown = async (markdown: string) => {
+  const processedHtml = await remark().use(remarkHtml, { sanitize: true }).process(markdown);
   let html = String(processedHtml);
   // Transform GitHub-style callouts: > [!NOTE], > [!WARNING], etc.
   const calloutRegex = /<p>\[!(NOTE|WARNING|TIP|IMPORTANT|CAUTION)\]([\s\S]*?)<\/p>/gi;
