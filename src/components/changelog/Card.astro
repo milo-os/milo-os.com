@@ -2,7 +2,7 @@
 import Bullet from '@v1/assets/icons/bullet.svg';
 import Toolbar from '@components/changelog/Toolbar.astro';
 import { changelogs, type ChangelogEntry } from '@/src/libs/milo';
-import { processCalloutMarkdown } from '@/src/utils/calloutUtils';
+import { processChangelogMarkdown } from '@/src/utils/calloutUtils';
 import { formatDate } from '@utils/dateUtils';
 
 const entries = await changelogs();
@@ -72,7 +72,7 @@ const entries = await changelogs();
               </h4>
               <div
                 class="changelog-entry-body space-y-4"
-                set:html={await processCalloutMarkdown(entry.body)}
+                set:html={await processChangelogMarkdown(entry.body)}
               />
             </div>
           </li>

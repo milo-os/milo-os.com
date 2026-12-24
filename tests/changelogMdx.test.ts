@@ -38,17 +38,40 @@ test('rejects a file with no entries', () => {
   assert.throws(() => parseDocsChangelog('# nothing here'), /No <Update> entries/);
 });
 
-test('rejects a block it cannot read instead of dropping it', () => {
-  const unclosed = '<Update label="December 1, 2026">\n  ## Lost';
+test('skips and logs a bad entry, keeping the others', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const bad = [
+    '<Update label="December 1, 2026">\n  ## Unclosed\n',
+    entry('description="x"', '## No label'),
+    entry('label="December 1, 2026"', 'no heading'),
+    entry('label="someday"', '## Bad date'),
+    entry('label="December 1, 2026" tags={[oops]}', '## Bad tags'),
+  ];
 
-  assert.throws(() => parseDocsChangelog(valid + unclosed), /Parsed 1 of 2/);
+  const parsed = parseDocsChangelog(bad.join('') + valid);
+
+  assert.deepEqual(
+    parsed.map((item) => item.title),
+    ['IP pools enforce limits']
+  );
+  assert.equal(log.mock.callCount(), bad.length);
 });
 
-test('rejects a missing label, heading or a bad date', () => {
-  assert.throws(() => parseDocsChangelog(entry('description="x"', '## T')), /missing a label/);
-  assert.throws(() => parseDocsChangelog(entry('label="December 1, 2026"', 'text')), /heading/);
-  assert.throws(
-    () => parseDocsChangelog(entry('label="someday"', '## T')),
-    /Invalid changelog date/
+test('fails when no entry can be read', (t) => {
+  t.mock.method(console, 'error', () => {});
+
+  assert.throws(() => parseDocsChangelog(entry('label="someday"', '## T')), /None of the 1/);
+});
+
+test('unwraps Mintlify components but leaves code alone', () => {
+  const [parsed] = parseDocsChangelog(
+    entry(
+      'label="December 1, 2026"',
+      '  ## T\n\n  <Note>\n    Read this.\n  </Note>\n\n  <Frame caption="x" />\n\n  Use `<Note>` here.'
+    )
   );
+
+  assert.doesNotMatch(parsed.body, /<\/?Frame|^\s*<\/?Note>/m);
+  assert.match(parsed.body, /Read this\./);
+  assert.match(parsed.body, /Use `<Note>` here\./);
 });
