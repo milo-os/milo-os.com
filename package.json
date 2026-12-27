@@ -85,6 +85,9 @@
     },
     "markdownlint-cli": {
       "minimatch": "^11.0.22"
+    },
+    "svgo": {
+      "css-select": "^7.0.0"
     }
   },
   "lint-staged": {
