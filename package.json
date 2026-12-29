@@ -81,10 +81,10 @@
       "katex": "^0.18.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.27"
+      "minimatch": "^11.0.28"
     },
     "markdownlint-cli": {
-      "minimatch": "^11.0.27"
+      "minimatch": "^11.0.28"
     },
     "svgo": {
       "css-select": "^7.0.0"
